@@ -25,6 +25,9 @@
     import { vaelgGaeldendeBevilling } from "$lib/bevillingRanking";
 
   import { ansoegerRelationOptions } from "$lib/ansoegerRelation";
+  // MIDLERTIDIG: mens GO er lukket, findes der ingen sag at kræve en
+  // nøgle til. Fjernes sammen med $lib/sharepointMappe.
+  import { SHAREPOINT_PERIODE_AKTIV } from "$lib/sharepointMappe";
     export let cpr: string;
     export let mode: 'kopi' | 'tom';
     export let existingBevillinger: any[] = [];
@@ -486,7 +489,21 @@
       // journaliseres på den, og det natlige job bygger linket til GO ud fra
       // den. Uden den ender bevillingen uden begge dele, uden at noget
       // klager.
-      if (!newBevilling.esdh_noegle?.trim()) { modalError = "ESDH-nøgle skal udfyldes"; return; }
+      //
+      // MIDLERTIDIG UNDTAGELSE. Mens GO udskiftes med SBSYS, oprettes der
+      // ingen sager, og der er derfor ingen nøgle at skrive — kravet ville
+      // spærre for manuel oprettelse i hele perioden. Begrundelsen ovenfor
+      // holder stadig, den har bare ikke noget at gribe fat i lige nu.
+      //
+      // Prisen er kendt og accepteret: bevillinger oprettet i perioden får
+      // ingen ESDH-nøgle, og intet udfylder den bagud — nattekørslen udleder
+      // kun linket AF en nøgle, og kontrol-robottens esdh-kontrol slår sagen
+      // op i et GO, der er lukket. De skal have deres SBSYS-reference i
+      // hånden bagefter, sammen med resten af migreringen.
+      if (!SHAREPOINT_PERIODE_AKTIV && !newBevilling.esdh_noegle?.trim()) {
+        modalError = "ESDH-nøgle skal udfyldes";
+        return;
+      }
 
       // Required in this form only — NOT in BevillingCreateRequest or the
       // database column, both of which stay nullable because OS2Forms submits
@@ -559,8 +576,12 @@
       if (!newBevilling.hjemmel_id)         { modalError = "Hjemmel skal udfyldes"; return; }
       if (!newBevilling.afgoerelsesbrev_id) { modalError = "Afgørelsesbrev skal udfyldes"; return; }
       if (!newBevilling.sagsbehandler_id)   { modalError = "Sagsbehandler skal udfyldes"; return; }
-      // Samme krav som i handleGoToStep2 — se begrundelsen der.
-      if (!newBevilling.esdh_noegle?.trim()) { modalError = "ESDH-nøgle skal udfyldes"; return; }
+      // Samme krav, og samme midlertidige undtagelse, som i handleGoToStep2 —
+      // se begrundelsen der.
+      if (!SHAREPOINT_PERIODE_AKTIV && !newBevilling.esdh_noegle?.trim()) {
+        modalError = "ESDH-nøgle skal udfyldes";
+        return;
+      }
       if (!validateBevillingDates()) return;
 
       // Ask once, AFTER validation — confirming a status and then being handed
@@ -934,8 +955,11 @@
             </label>
             {/if}
 
+            <!-- Stjernen følger kravet: mens GO er lukket, er feltet
+                 frivilligt, og et rødt påkrævet-mærke ved et felt man ikke
+                 KAN udfylde er bare forvirrende. -->
             <label class="text-sm font-medium text-gray-700">
-              ESDH-nøgle <span class="text-red-500">*</span>
+              ESDH-nøgle {#if !SHAREPOINT_PERIODE_AKTIV}<span class="text-red-500">*</span>{/if}
               <input class="mt-1.5 w-full border border-gray-300 rounded px-3 py-2 text-sm" bind:value={newBevilling.esdh_noegle} />
               <span class="mt-1 block text-xs font-normal text-gray-500">Sagens nummer i GO, fx PPR-2026-123456-001</span>
             </label>

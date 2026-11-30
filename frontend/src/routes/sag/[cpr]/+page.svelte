@@ -17,6 +17,9 @@
   import Elevoplysninger from "$lib/components/Elevoplysninger.svelte";
   import { aabnSagVindue } from "$lib/client/sagVindue";
   import { lytPaaSagBesked } from "$lib/sagKanal";
+  // MIDLERTIDIG: link til barnets dokumentmappe mens GO er lukket.
+  // Fjernes sammen med $lib/sharepointMappe, se den fil.
+  import { sharepointMappeUrl } from "$lib/sharepointMappe";
   import {
     getStatusBadgeClass,
     formatCpr,
@@ -179,6 +182,9 @@
   }
 
   $: studentAge = ageFromCpr(stamdata?.cpr ?? "");
+  // MIDLERTIDIG: null uden for perioden og for et ubrugeligt CPR, og så
+  // vises der ingenting. Se $lib/sharepointMappe.
+  $: sharePointMappe = sharepointMappeUrl(stamdata?.cpr);
 
   let showCreateBevillingModal = false;
   let createBevillingMode: 'kopi' | 'tom' = 'kopi';
@@ -878,6 +884,19 @@
           <span class="font-mono">{formatCpr(stamdata?.cpr)}</span>
           {#if studentAge !== null}
             <span class="mx-1.5 text-gray-300">·</span>{studentAge} år
+          {/if}
+          <!-- MIDLERTIDIG. Mens GO er lukket, har bevillingerne ingen sag at
+               linke til, og barnets dokumenter ligger i stedet i en mappe i
+               SharePoint. Fjernes sammen med $lib/sharepointMappe. -->
+          {#if sharePointMappe}
+            <span class="mx-1.5 text-gray-300">·</span>
+            <a
+              href={sharePointMappe}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Åbn barnets dokumentmappe i SharePoint"
+              class="text-sky-600 hover:underline"
+            >Dokumenter i SharePoint</a>
           {/if}
         </p>
       </div>
