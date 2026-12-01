@@ -893,6 +893,22 @@ VALUES
     3.0, 'Normalklasse', '6', '6B',
     'SFO - Holme Skole', 'Holme Skole',
     @matrikel_13, NULL, 751017
+),
+/* 36: eleven er indskrevet ET STED og bevilget kørsel til ET ANDET.
+
+   Fundet i produktion, og den væltede første udgave af kontrollen: en
+   bevilling til en skole 3,2 km væk — kriteriet opfyldt — mens elevens
+   stamdata pegede på en anden skole 0,8 km væk. Målt på elevens tal slog
+   kontrollen ud på en bevilling, der var helt i orden.
+
+   Hun hører med, så den fejl ikke kan komme tilbage: afstandskontrollen skal
+   lade hende stå, og skolekode-uoverensstemmelsen skal samle hende op i
+   stedet. */
+(
+    '3636101234', 'Nikoline Bruun', 0, '0000670C-4F89-4C07-B77B-F9B82AF01C80',
+    0.8, 'Normalklasse', '2', '2C',
+    'SFO - Bakkegårdsskolen', 'Bakkegårdsskolen',
+    @matrikel_1, NULL, 751002
 );
 
 
@@ -1601,6 +1617,33 @@ VALUES
 );
 DECLARE @bevilling_35 int = SCOPE_IDENTITY();
 
+-- 36: Nikoline — Aktiv (bevilget til en anden skole end den, hun er indskrevet på)
+--
+-- Den ENESTE af de fem, der bærer gaaafstand_km. Det er pointen: bevillingens
+-- egen afstand er 3,2 km til Holme Skole og opfylder kriteriet, mens elevens
+-- 0,8 km hører til Bakkegårdsskolen, hvor hun står indskrevet. Kontrollen
+-- skal måle på bevillingens tal og lade hende stå — og skolekoden skal samle
+-- hende op i stedet.
+INSERT INTO [befordring].[Bevilling]
+    (cpr_elev, adresse_id, status_id, matrikel_id, ungdomsuddannelse_id,
+     hjemmel_id, afgoerelsesbrev_id, revurderingsdato, befordringsudvalg,
+     esdh_noegle, sagsbehandler_id, ppr_sagsbehandler_id,
+     ansoegningsdato, sagsbehandlingsdato, relation_til_barnet,
+     foerste_koersel_dato, ansoegningstype,
+     afstandskriterie_dato, afstandskriterie_klassetrin, gaaafstand_km,
+     begrundelse_fra_formular, created_by, updated_by, aktiv)
+VALUES
+(
+    '3636101234', '0000670C-4F89-4C07-B77B-F9B82AF01C80', @status_aktiv, @matrikel_13, NULL,
+    @hjemmel_1, @afgoerelsesbrev_6, @slut_i_aar, NULL,
+    'ESDH-TEST-036', @sagsbehandler_1, @ppr_1,
+    DATEADD(MONTH, -8, @i_dag), DATEADD(MONTH, -8, @i_dag), 'Forældremyndighed',
+    @start_i_aar, 'Fast kørsel',
+    @slut_i_aar, NULL, 3.2,
+    'Afstand', 'test_seed', 'test_seed', 1
+);
+DECLARE @bevilling_36 int = SCOPE_IDENTITY();
+
 
 /* ============================================================
    ESDH-link.
@@ -1931,6 +1974,12 @@ INSERT INTO [befordring].[Koersel]
 VALUES (@bevilling_35, @start_i_aar, @slut_i_aar, @befordringstype_rute, NULL, 'TAXA-035', 'Rutekørsel hele dagen.', 1, @rutetype_hjem_skole);
 DECLARE @koersel_35 int = SCOPE_IDENTITY();
 
+INSERT INTO [befordring].[Koersel]
+    (bevilling_id, gyldig_fra, gyldig_til, befordringstype_id,
+     bevilget_koereafstand_pr_vej, taxa_id, kommentar, final, rutetype_id)
+VALUES (@bevilling_36, @start_i_aar, @slut_i_aar, @befordringstype_rute, NULL, 'TAXA-036', 'Rutekørsel hele dagen.', 1, @rutetype_hjem_skole);
+DECLARE @koersel_36 int = SCOPE_IDENTITY();
+
 
 /* ============================================================
    Koersel_KoerselstypeTillaeg_LINK
@@ -1957,6 +2006,7 @@ VALUES
 (@koersel_33, @dag_alle),
 (@koersel_34, @dag_alle),
 (@koersel_35, @dag_alle),
+(@koersel_36, @dag_alle),
 
 -- Kasper: alle dage
 (@koersel_1,  @dag_alle),
