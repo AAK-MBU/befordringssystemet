@@ -134,6 +134,53 @@ BEGIN
             e.cpr         AS elev_findes,
             e.adresse_id  AS elev_adresse_id,
             e.skolekode   AS elev_skolekode,
+            /* Afstandskriteriet svigter: bevilget PÅ AFSTAND, men eleven bor
+               ikke langt nok fra skolen til at opfylde kriteriet.
+
+               Befordring beder om den, fordi flere gamle sager, der blev
+               konverteret fra borgersager til foranstaltningsmapper, hentede
+               den forkerte skole med over — skolestart, skoleskift, systemfejl
+               — og afstanden på bevillingen hører derfor til en anden skole,
+               end eleven går på. Eksemplet de gav: en elev på 6. klassetrin
+               med 3 km til skole, bevilget skolerejsekort efter § 26, stk. 1
+               (afstand), hvor grænsen er 6 km.
+
+               AFGØRELSESBREVET, ikke hjemlen, afgør om bevillingen er givet
+               på afstand. Hjemlen § 26, stk. 1 dækker BÅDE nr. 1 (afstand) og
+               nr. 2 (farlig skolevej) — den hedder nu "afstand/farlig
+               skolevej" efter migration 038 — så den kan ikke skelne dem.
+               Brevet kan, og det findes kun under den ene hjemmel, så en
+               ekstra hjemmel-sammenligning ville tilføje en streng mere, der
+               kan drive fra hinanden, uden at indsnævre noget. Netop den
+               streng blev omdøbt i sidste uge.
+
+               Farlig skolevej er altså IKKE med, og bevillinger uden
+               afgørelsesbrev heller ikke — der er intet at bedømme dem på.
+
+               0,5 km's tålegrænse, og det er den samme, applikationen bruger
+               i forvejen (MARGIN_KM i frontend/src/lib/afstandskriterie.ts).
+               Uden den ville en bevilling målt til 5,98 km mod en grænse på
+               6 km ryge ind og ud af listen af sig selv, hver gang den
+               natlige kørsel beder OpenRouteService om ruten igen. Skrevet
+               som "afstand <= grænse - 0,5" frem for en ABS-sammenligning,
+               fordi det kun er UNDERskridelser, der er en fejl.
+
+               Grænserne er de samme fire bånd som i afstandskriterie.ts og
+               utils/afstandskriterie.py. Ændres de, skal alle tre rettes.
+
+               elevklassetrin er fritekst, så cifrene i starten plukkes ud —
+               "01" og "1" er det samme trin, og "ungdomsuddannelse" er intet
+               trin og giver NULL, hvilket slår kontrollen fra for den elev.
+               Samme regel som parse_klassetrin i Python. */
+            CASE
+                WHEN ab.afgoerelsesbrev_tekst = N'Bevilling: § 26, stk. 1, nr. 1 (afstand)'
+                    AND e.skoleafstand IS NOT NULL
+                    AND e.skoleafstand <= ag.graense_km - 0.5
+                THEN 1
+                ELSE 0
+            END AS afstandskriterie_svigter,
+            e.skoleafstand AS elev_skoleafstand,
+            ag.graense_km  AS afstandsgraense_km,
             b.genbehandling_haandteret_adresse_id,
             b.genbehandling_haandteret_skolekode,
             b.genbehandling_haandteret_stamdata
@@ -142,6 +189,41 @@ BEGIN
         LEFT JOIN [befordring].[Status] s ON s.status_id = b.status_id
         LEFT JOIN [befordring].[Elev] e ON e.cpr = b.cpr_elev
         LEFT JOIN [befordring].[Skolematrikel] sm ON sm.matrikel_id = b.matrikel_id
+        LEFT JOIN [befordring].[Afgoerelsesbrev] ab ON ab.afgoerelsesbrev_id = b.afgoerelsesbrev_id
+        /* Klassetrinnet som et tal, eller NULL hvis kolonnen ikke bærer et.
+
+           Cifrene i starten, ikke hele strengen: kolonnen er fritekst, og
+           TRY_CONVERT på "9. klasse" ville give NULL, hvor Python-udgaven
+           læser 9. PATINDEX på teksten + 'x' sikrer, at der altid findes et
+           ikke-ciffer at stoppe ved, så udtrykket også klarer en ren
+           ciffertekst som "10". Starter teksten med et ikke-ciffer, bliver
+           LEFT(...,0) tom, og TRY_CONVERT giver NULL — altså ingen kontrol,
+           hvilket er det rigtige for en ungdomsuddannelseselev.
+
+           NULLIF uden for 0..10, så et vildt tal ikke falder igennem til et
+           bånd, det ikke hører til. */
+        OUTER APPLY (
+            SELECT CASE WHEN raa.trin BETWEEN 0 AND 10 THEN raa.trin END AS klassetrin
+            FROM (
+                SELECT TRY_CONVERT(INT,
+                           LEFT(t.tekst, PATINDEX('%[^0-9]%', t.tekst + 'x') - 1)
+                       ) AS trin
+                FROM (SELECT LTRIM(RTRIM(e.elevklassetrin)) AS tekst) t
+            ) raa
+        ) kt
+        /* Afstandsgrænsen for elevens klassetrin — de fire bånd, ét sted.
+
+           Står her frem for inde i udtrykkene ovenfor, fordi både kontrollen
+           og bemærkningens "mod en grænse på N km" skal bruge den. Skrevet to
+           gange ville de kunne nå at sige hver sit. */
+        OUTER APPLY (
+            SELECT CASE
+                       WHEN kt.klassetrin BETWEEN 0 AND 3  THEN 2.5
+                       WHEN kt.klassetrin BETWEEN 4 AND 6  THEN 6.0
+                       WHEN kt.klassetrin BETWEEN 7 AND 9  THEN 7.0
+                       WHEN kt.klassetrin = 10             THEN 9.0
+                   END AS graense_km
+        ) ag
         WHERE
             /* Soft-deleted bevillinger are invisible to the application, so they
                must not be given a status here either. Note the parentheses: the
@@ -209,6 +291,9 @@ BEGIN
             kf.stamdata_mangler,
             kf.mangler_skolekode,
             kf.mangler_adresse,
+            kf.afstandskriterie_svigter,
+            kf.elev_skoleafstand,
+            kf.afstandsgraense_km,
             -- Real status: NO Revurdering branch anymore.
             CASE
                 WHEN LOWER(ISNULL(kf.current_status_text, '')) IN (N'afslag', N'ophørt')
@@ -308,6 +393,28 @@ BEGIN
                                     kf.stamdata_mangler = 1
                                     AND ISNULL(kf.genbehandling_haandteret_stamdata, 0) = 0
                                 )
+                                OR
+                                /* Bevilget på afstand uden at opfylde
+                                   afstandskriteriet.
+
+                                   INGEN kvittering, hverken et snapshot som
+                                   de to øverste eller en bit som stamdata.
+                                   Det er med vilje: Befordring siger, det
+                                   ikke BØR kunne lade sig gøre, så der er
+                                   ikke noget at kvittere for — kun noget at
+                                   rette. Markerer en sagsbehandler den som
+                                   håndteret, rejses den igen næste nat, og
+                                   bemærkningen nedenfor siger hvorfor.
+
+                                   Den forsvinder af sig selv ad tre veje:
+                                   skolen rettes, så afstanden genberegnes;
+                                   hjemmel og brev skiftes til farlig
+                                   skolevej; eller bevillingen sættes til
+                                   Ophørt, som hele CASE'en allerede holder
+                                   udenfor. */
+                                (
+                                    kf.afstandskriterie_svigter = 1
+                                )
                             )
                         )
                         OR
@@ -321,6 +428,7 @@ BEGIN
                                 kf.adresse_mismatch = 1
                                 OR kf.skolekode_mismatch = 1
                                 OR kf.stamdata_mangler = 1
+                                OR kf.afstandskriterie_svigter = 1
                             )
                             AND kf.has_active_koersel = 1
                         )
@@ -345,6 +453,9 @@ BEGIN
         c.stamdata_mangler,
         c.mangler_skolekode,
         c.mangler_adresse,
+        c.afstandskriterie_svigter,
+        c.elev_skoleafstand,
+        c.afstandsgraense_km,
         CASE
             WHEN ISNULL(c.current_status_id, -1) <> ISNULL(s.status_id, -1) THEN 1
             ELSE 0
@@ -454,6 +565,38 @@ BEGIN
     WHERE
         cs.needs_revurdering = 1
         AND cs.status_reason IS NULL;
+
+    /* Genbehandling reason — afstandskriteriet er ikke opfyldt.
+
+       FØRST af de fire, og det er et valg. En bevilling, der både bærer den
+       forkerte skole og derfor en afstand, der ikke rækker, er ÉN fejl: den
+       forkerte skole. Står skolekode-teksten først, læser sagsbehandleren
+       "skolekoden passer ikke" og retter den — og afstanden følger med. Den
+       her siger derimod præcis, hvad der er galt med afgørelsen, og det er
+       den oplysning, der er svær at regne ud af de andre.
+
+       Tallene står i teksten, fordi listen ellers kun siger "ikke opfyldt"
+       og sagsbehandleren så skal åbne sagen for at se, hvor galt det er.
+       Punktum frem for komma som decimaltegn ville være engelsk; FORMAT med
+       'da-DK' giver "2,5".
+
+       Sætningen om hvordan den forsvinder er ikke høflighed. Den her
+       markering kan IKKE kvitteres væk — der er intet snapshot og ingen bit
+       bag den, så "Markér som håndteret" fjerner den til i nat og ikke
+       længere. Uden den sætning ser det ud som en fejl i systemet. */
+    UPDATE cs
+    SET cs.genbehandling_bemaerkning =
+            N'Afstandskriteriet er ikke opfyldt: '
+            + FORMAT(cs.elev_skoleafstand, 'G', 'da-DK')
+            + N' km mod en grænse på '
+            + FORMAT(cs.afstandsgraense_km, 'G', 'da-DK')
+            + N' km. Bevillingen er givet på afstand. Markeringen forsvinder, '
+            + N'når skolen eller afstanden er rettet — ikke ved at markere den som håndteret.'
+    FROM #calculated_statuses cs
+    WHERE
+        cs.afstandskriterie_svigter = 1
+        AND cs.needs_genbehandling = 1
+        AND cs.genbehandling_bemaerkning IS NULL;
 
     /* Genbehandling reason — skolekode mismatch. */
     UPDATE cs
@@ -639,6 +782,12 @@ BEGIN
         stamdata_mangler,
         mangler_skolekode,
         mangler_adresse,
+        -- Med i udskriften, så en tørkørsel kan tælle præcis denne grund for
+        -- sig. De tre tal gør det muligt at se, HVOR langt under grænsen en
+        -- bevilling ligger, uden at slå hver enkelt sag op.
+        afstandskriterie_svigter,
+        elev_skoleafstand,
+        afstandsgraense_km,
         status_will_change,
         status_reason,
         genbehandling_bemaerkning,
