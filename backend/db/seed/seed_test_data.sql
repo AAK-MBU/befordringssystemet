@@ -844,6 +844,59 @@ VALUES
 
 
 /* ============================================================
+   Elev 32-35 — afstandskriteriet, til genbehandlingskontrollen
+
+   Fire elever, der findes for ÉN kontrol: bevillinger givet på afstand, hvor
+   afstanden ikke rækker. De to første skal slå ud, de to sidste skal ikke —
+   det er grænserne, der gør dem til en prøve frem for en demonstration.
+
+       32  Oskar    6. kl.  3,0 km   grænse 6,0   slår ud  (Befordrings eget eksempel)
+       33  Selma    4. kl.  5,5 km   grænse 6,0   slår ud  (præcis 0,5 under)
+       34  Valdemar 4. kl.  5,6 km   grænse 6,0   slår IKKE ud (inden for margenen)
+       35  Agnes    6. kl.  3,0 km   grænse 6,0   slår IKKE ud (farlig skolevej)
+
+   Skolekode og adresse er med vilje i overensstemmelse med bevillingen, så
+   de fire kun kan slå ud på afstandskriteriet. Ellers ville skolekode- eller
+   adresseafvigelsen sende dem til genbehandling alligevel, og prøven ville
+   ikke vise noget.
+
+   Adresserne er genbrugt fra de fjorten første, som resten af filen gør:
+   seeden rører ikke Adresse, så hver adresse_id skal være en, tabellen
+   allerede har.
+============================================================ */
+
+INSERT INTO [befordring].[Elev]
+    (cpr, adresseringsnavn, navne_adresse_beskyttelse, adresse_id,
+     skoleafstand, klasseart, elevklassetrin, klassebetegnelse,
+     institution, bopaelsdistrikt, matrikel_id, ungdomsuddannelse_id, skolekode)
+VALUES
+(
+    '3232101234', 'Oskar Winther', 0, 'A79762E7-52BF-4199-A026-4AB42E1138A7',
+    3.0, 'Normalklasse', '6', '6A',
+    'SFO - Holme Skole', 'Holme Skole',
+    @matrikel_13, NULL, 751017
+),
+(
+    '3333101234', 'Selma Kirkegaard', 0, '00002732-733C-433A-A5DA-A7D428A980CF',
+    5.5, 'Normalklasse', '4', '4A',
+    'SFO - Bavnehøj Skole', 'Bavnehøj Skole',
+    @matrikel_2, NULL, 751016
+),
+(
+    '3434101234', 'Valdemar Toft', 0, '00002EC8-9A05-423C-ABF2-3D0F4CCB03E0',
+    5.6, 'Normalklasse', '4', '4B',
+    'SFO - Bavnehøj Skole', 'Bavnehøj Skole',
+    @matrikel_2, NULL, 751016
+),
+(
+    '3535101234', 'Agnes Dahl', 0, '000059B7-1FE6-4ED2-8386-D9578B2A8859',
+    3.0, 'Normalklasse', '6', '6B',
+    'SFO - Holme Skole', 'Holme Skole',
+    @matrikel_13, NULL, 751017
+);
+
+
+/* ============================================================
    Foraelder  (14 total — one per elev; 15-26 added further down)
 ============================================================ */
 
@@ -1452,6 +1505,104 @@ VALUES
 
 
 /* ============================================================
+   Bevilling 32-35 — afstandskriteriet
+
+   Hører til elev 32-35 ovenfor. Alle fire er Aktive med en løbende
+   kørselsrække, fordi genbehandlingskontrollen kun griber bevillinger, der
+   faktisk kører — en Kommende eller Udløbet bevilling slipper forbi, uanset
+   hvad afstanden siger.
+
+   Afgørelsesbrevet er det, kontrollen kigger på. De tre første bærer
+   "Bevilling: § 26, stk. 1, nr. 1 (afstand)", den fjerde bærer farlig
+   skolevej og skal derfor gå fri med nøjagtig samme afstand som den første.
+============================================================ */
+
+-- 32: Oskar — Aktiv (afstand — 3,0 km mod grænse 6,0, slår ud)
+INSERT INTO [befordring].[Bevilling]
+    (cpr_elev, adresse_id, status_id, matrikel_id, ungdomsuddannelse_id,
+     hjemmel_id, afgoerelsesbrev_id, revurderingsdato, befordringsudvalg,
+     esdh_noegle, sagsbehandler_id, ppr_sagsbehandler_id,
+     ansoegningsdato, sagsbehandlingsdato, relation_til_barnet,
+     foerste_koersel_dato, ansoegningstype,
+     afstandskriterie_dato, afstandskriterie_klassetrin,
+     begrundelse_fra_formular, created_by, updated_by, aktiv)
+VALUES
+(
+    '3232101234', 'A79762E7-52BF-4199-A026-4AB42E1138A7', @status_aktiv, @matrikel_13, NULL,
+    @hjemmel_1, @afgoerelsesbrev_6, @slut_i_aar, NULL,
+    'ESDH-TEST-032', @sagsbehandler_1, @ppr_1,
+    DATEADD(MONTH, -8, @i_dag), DATEADD(MONTH, -8, @i_dag), 'Forældremyndighed',
+    @start_i_aar, 'Fast kørsel',
+    @slut_i_aar, NULL,
+    'Afstand', 'test_seed', 'test_seed', 1
+);
+DECLARE @bevilling_32 int = SCOPE_IDENTITY();
+
+-- 33: Selma — Aktiv (afstand — 5,5 km, præcis 0,5 under, slår ud)
+INSERT INTO [befordring].[Bevilling]
+    (cpr_elev, adresse_id, status_id, matrikel_id, ungdomsuddannelse_id,
+     hjemmel_id, afgoerelsesbrev_id, revurderingsdato, befordringsudvalg,
+     esdh_noegle, sagsbehandler_id, ppr_sagsbehandler_id,
+     ansoegningsdato, sagsbehandlingsdato, relation_til_barnet,
+     foerste_koersel_dato, ansoegningstype,
+     afstandskriterie_dato, afstandskriterie_klassetrin,
+     begrundelse_fra_formular, created_by, updated_by, aktiv)
+VALUES
+(
+    '3333101234', '00002732-733C-433A-A5DA-A7D428A980CF', @status_aktiv, @matrikel_2, NULL,
+    @hjemmel_1, @afgoerelsesbrev_6, @slut_i_aar, NULL,
+    'ESDH-TEST-033', @sagsbehandler_1, @ppr_1,
+    DATEADD(MONTH, -8, @i_dag), DATEADD(MONTH, -8, @i_dag), 'Forældremyndighed',
+    @start_i_aar, 'Fast kørsel',
+    @slut_i_aar, NULL,
+    'Afstand', 'test_seed', 'test_seed', 1
+);
+DECLARE @bevilling_33 int = SCOPE_IDENTITY();
+
+-- 34: Valdemar — Aktiv (afstand — 5,6 km, inden for margenen, slår ikke ud)
+INSERT INTO [befordring].[Bevilling]
+    (cpr_elev, adresse_id, status_id, matrikel_id, ungdomsuddannelse_id,
+     hjemmel_id, afgoerelsesbrev_id, revurderingsdato, befordringsudvalg,
+     esdh_noegle, sagsbehandler_id, ppr_sagsbehandler_id,
+     ansoegningsdato, sagsbehandlingsdato, relation_til_barnet,
+     foerste_koersel_dato, ansoegningstype,
+     afstandskriterie_dato, afstandskriterie_klassetrin,
+     begrundelse_fra_formular, created_by, updated_by, aktiv)
+VALUES
+(
+    '3434101234', '00002EC8-9A05-423C-ABF2-3D0F4CCB03E0', @status_aktiv, @matrikel_2, NULL,
+    @hjemmel_1, @afgoerelsesbrev_6, @slut_i_aar, NULL,
+    'ESDH-TEST-034', @sagsbehandler_1, @ppr_1,
+    DATEADD(MONTH, -8, @i_dag), DATEADD(MONTH, -8, @i_dag), 'Forældremyndighed',
+    @start_i_aar, 'Fast kørsel',
+    @slut_i_aar, NULL,
+    'Afstand', 'test_seed', 'test_seed', 1
+);
+DECLARE @bevilling_34 int = SCOPE_IDENTITY();
+
+-- 35: Agnes — Aktiv (farlig skolevej — samme afstand, slår ikke ud)
+INSERT INTO [befordring].[Bevilling]
+    (cpr_elev, adresse_id, status_id, matrikel_id, ungdomsuddannelse_id,
+     hjemmel_id, afgoerelsesbrev_id, revurderingsdato, befordringsudvalg,
+     esdh_noegle, sagsbehandler_id, ppr_sagsbehandler_id,
+     ansoegningsdato, sagsbehandlingsdato, relation_til_barnet,
+     foerste_koersel_dato, ansoegningstype,
+     afstandskriterie_dato, afstandskriterie_klassetrin,
+     begrundelse_fra_formular, created_by, updated_by, aktiv)
+VALUES
+(
+    '3535101234', '000059B7-1FE6-4ED2-8386-D9578B2A8859', @status_aktiv, @matrikel_13, NULL,
+    @hjemmel_1, @afgoerelsesbrev_7, @slut_i_aar, NULL,
+    'ESDH-TEST-035', @sagsbehandler_1, @ppr_1,
+    DATEADD(MONTH, -8, @i_dag), DATEADD(MONTH, -8, @i_dag), 'Forældremyndighed',
+    @start_i_aar, 'Fast kørsel',
+    @slut_i_aar, NULL,
+    'Afstand', 'test_seed', 'test_seed', 1
+);
+DECLARE @bevilling_35 int = SCOPE_IDENTITY();
+
+
+/* ============================================================
    ESDH-link.
 
    One hardcoded URL on every seeded bevilling, so the places that render a
@@ -1748,6 +1899,39 @@ VALUES (@bevilling_14, @start_sidste, @slut_i_aar, @befordringstype_rute, NULL, 
 DECLARE @koersel_14d int = SCOPE_IDENTITY();
 
 
+/* ------------------------------------------------------------
+   Kørsel til afstandsbevillingerne 32-35
+
+   Løbende hele skoleåret, så alle fire tæller som aktive. Det er en
+   betingelse for genbehandlingskontrollen og ikke en detalje: uden en
+   kørselsrække, der dækker i dag, slipper bevillingen forbi uanset afstanden.
+------------------------------------------------------------ */
+
+INSERT INTO [befordring].[Koersel]
+    (bevilling_id, gyldig_fra, gyldig_til, befordringstype_id,
+     bevilget_koereafstand_pr_vej, taxa_id, kommentar, final, rutetype_id)
+VALUES (@bevilling_32, @start_i_aar, @slut_i_aar, @befordringstype_rute, NULL, 'TAXA-032', 'Rutekørsel hele dagen.', 1, @rutetype_hjem_skole);
+DECLARE @koersel_32 int = SCOPE_IDENTITY();
+
+INSERT INTO [befordring].[Koersel]
+    (bevilling_id, gyldig_fra, gyldig_til, befordringstype_id,
+     bevilget_koereafstand_pr_vej, taxa_id, kommentar, final, rutetype_id)
+VALUES (@bevilling_33, @start_i_aar, @slut_i_aar, @befordringstype_rute, NULL, 'TAXA-033', 'Rutekørsel hele dagen.', 1, @rutetype_hjem_skole);
+DECLARE @koersel_33 int = SCOPE_IDENTITY();
+
+INSERT INTO [befordring].[Koersel]
+    (bevilling_id, gyldig_fra, gyldig_til, befordringstype_id,
+     bevilget_koereafstand_pr_vej, taxa_id, kommentar, final, rutetype_id)
+VALUES (@bevilling_34, @start_i_aar, @slut_i_aar, @befordringstype_rute, NULL, 'TAXA-034', 'Rutekørsel hele dagen.', 1, @rutetype_hjem_skole);
+DECLARE @koersel_34 int = SCOPE_IDENTITY();
+
+INSERT INTO [befordring].[Koersel]
+    (bevilling_id, gyldig_fra, gyldig_til, befordringstype_id,
+     bevilget_koereafstand_pr_vej, taxa_id, kommentar, final, rutetype_id)
+VALUES (@bevilling_35, @start_i_aar, @slut_i_aar, @befordringstype_rute, NULL, 'TAXA-035', 'Rutekørsel hele dagen.', 1, @rutetype_hjem_skole);
+DECLARE @koersel_35 int = SCOPE_IDENTITY();
+
+
 /* ============================================================
    Koersel_KoerselstypeTillaeg_LINK
 ============================================================ */
@@ -1768,6 +1952,12 @@ VALUES
 
 INSERT INTO [befordring].[Koersel_Ugedag_LINK] (koersel_id, dag_id)
 VALUES
+-- Afstandsbevillingerne 32-35: alle dage
+(@koersel_32, @dag_alle),
+(@koersel_33, @dag_alle),
+(@koersel_34, @dag_alle),
+(@koersel_35, @dag_alle),
+
 -- Kasper: alle dage
 (@koersel_1,  @dag_alle),
 
