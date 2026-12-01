@@ -157,6 +157,31 @@ BEGIN
                Farlig skolevej er altså IKKE med, og bevillinger uden
                afgørelsesbrev heller ikke — der er intet at bedømme dem på.
 
+               HVILKEN AFSTAND der måles på, er afgørende, og det er ikke
+               elevens. Elev.skoleafstand går fra barnets NUVÆRENDE adresse
+               til den skole, barnets NUVÆRENDE stamdata peger på. Bevillingen
+               kan være givet til en anden skole — og er det tit, for en
+               ansøgning kommer netop, fordi noget har ændret sig. Migration
+               030 skriver det ligeud: det tal er "the wrong one for deciding
+               an application".
+
+               Et eksempel fra produktion: en bevilling til Langagerskolen med
+               3,2 km, klassetrin 2. Bevillingen opfylder kriteriet. Men
+               elevens stamdata peger på en anden skole 0,8 km væk, og målt
+               på DEN tog kontrollen fejl og sendte en korrekt bevilling til
+               genbehandling.
+
+               Så Bevilling.gaaafstand_km først: det er afstanden fra
+               bevillingens egen adresse til bevillingens egen skole, og det
+               er netop den, afgørelsen blev truffet på.
+
+               Den er ikke bagudfyldt — migration 030 fylder den kun, når
+               nogen rører bevillingen — så elevens tal bruges, hvor den
+               mangler. Men KUN når skole og adresse positivt er de samme på
+               begge sider; så måler de to det samme. Er de forskellige, er
+               elevens tal et svar på et andet spørgsmål, og bevillingen står
+               i forvejen på genbehandling for netop den uoverensstemmelse.
+
                0,5 km's tålegrænse, og det er den samme, applikationen bruger
                i forvejen (MARGIN_KM i frontend/src/lib/afstandskriterie.ts).
                Uden den ville en bevilling målt til 5,98 km mod en grænse på
@@ -174,12 +199,12 @@ BEGIN
                Samme regel som parse_klassetrin i Python. */
             CASE
                 WHEN ab.afgoerelsesbrev_tekst = N'Bevilling: § 26, stk. 1, nr. 1 (afstand)'
-                    AND e.skoleafstand IS NOT NULL
-                    AND e.skoleafstand <= ag.graense_km - 0.5
+                    AND af.km IS NOT NULL
+                    AND af.km <= ag.graense_km - 0.5
                 THEN 1
                 ELSE 0
             END AS afstandskriterie_svigter,
-            e.skoleafstand AS elev_skoleafstand,
+            af.km          AS vurderet_afstand_km,
             ag.graense_km  AS afstandsgraense_km,
             b.genbehandling_haandteret_adresse_id,
             b.genbehandling_haandteret_skolekode,
@@ -211,6 +236,26 @@ BEGIN
                 FROM (SELECT LTRIM(RTRIM(e.elevklassetrin)) AS tekst) t
             ) raa
         ) kt
+        /* Den afstand, bevillingen skal bedømmes på — se kommentaren ovenfor.
+
+           Bevillingens egen, og kun elevens hvor bevillingen ikke har en OG
+           de to måler det samme: samme skole, samme adresse. Positivt
+           sammenlignet frem for "ikke uenige", så et manglende skolekode-tal
+           ikke læses som enighed. */
+        OUTER APPLY (
+            SELECT COALESCE(
+                       b.gaaafstand_km,
+                       CASE
+                           WHEN b.matrikel_id IS NOT NULL
+                               AND ISNULL(e.skolekode, 0) <> 0
+                               AND e.skolekode = sm.skolekode
+                               AND b.adresse_id IS NOT NULL
+                               AND e.adresse_id IS NOT NULL
+                               AND b.adresse_id = e.adresse_id
+                           THEN e.skoleafstand
+                       END
+                   ) AS km
+        ) af
         /* Afstandsgrænsen for elevens klassetrin — de fire bånd, ét sted.
 
            Står her frem for inde i udtrykkene ovenfor, fordi både kontrollen
@@ -292,7 +337,7 @@ BEGIN
             kf.mangler_skolekode,
             kf.mangler_adresse,
             kf.afstandskriterie_svigter,
-            kf.elev_skoleafstand,
+            kf.vurderet_afstand_km,
             kf.afstandsgraense_km,
             -- Real status: NO Revurdering branch anymore.
             CASE
@@ -454,7 +499,7 @@ BEGIN
         c.mangler_skolekode,
         c.mangler_adresse,
         c.afstandskriterie_svigter,
-        c.elev_skoleafstand,
+        c.vurderet_afstand_km,
         c.afstandsgraense_km,
         CASE
             WHEN ISNULL(c.current_status_id, -1) <> ISNULL(s.status_id, -1) THEN 1
@@ -587,7 +632,7 @@ BEGIN
     UPDATE cs
     SET cs.genbehandling_bemaerkning =
             N'Afstandskriteriet er ikke opfyldt: '
-            + FORMAT(cs.elev_skoleafstand, 'G', 'da-DK')
+            + FORMAT(cs.vurderet_afstand_km, 'G', 'da-DK')
             + N' km mod en grænse på '
             + FORMAT(cs.afstandsgraense_km, 'G', 'da-DK')
             + N' km. Bevillingen er givet på afstand. Markeringen forsvinder, '
@@ -786,7 +831,7 @@ BEGIN
         -- sig. De tre tal gør det muligt at se, HVOR langt under grænsen en
         -- bevilling ligger, uden at slå hver enkelt sag op.
         afstandskriterie_svigter,
-        elev_skoleafstand,
+        vurderet_afstand_km,
         afstandsgraense_km,
         status_will_change,
         status_reason,
