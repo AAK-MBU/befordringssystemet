@@ -7,9 +7,22 @@
  * rpa-befordring-kontrol ansøgningernes bilag og rpa-afgoerelsesbreve de
  * dannede breve i barnets egen mappe på Befordrings teamsite:
  *
- *     Delte dokumenter/Periode fra GO til SBSYS/<cpr>/
+ *     Delte dokumenter/Periode fra GO til SBSYS/<navn> <cpr>/
  *
  * Det her er linket til den mappe.
+ *
+ * MAPPENAVNET ER EN AFTALE MELLEM TRE STEDER, og den eneste grund til at
+ * linket rammer den mappe, robotterne faktisk lagde dokumenterne i:
+ *
+ *     befordringssystemet (her)   linket sagsbehandleren klikker på
+ *     rpa-befordring-kontrol      ansøgningernes bilag
+ *     rpa-afgoerelsesbreve        afgørelsesbrevene
+ *
+ * Alle tre bygger strengen "<adresseringsnavn> <ddmmåå-xxxx>" ud fra DE
+ * SAMME to felter: Elev.adresseringsnavn og barnets CPR. Begge robotter
+ * henter navnet fra netop det felt — kontrol slår det op i stamdata frem for
+ * at bruge borgerens egen stavemåde fra ansøgningen. Ændres formen ét sted,
+ * skal den ændres alle tre.
  *
  * HVORFOR DET IKKE ER EN KOLONNE:
  * Stien er en ren funktion af CPR, så der er ingenting at gemme. Mappen hører
@@ -39,18 +52,33 @@ const PERIODE_FOLDER = "Periode fra GO til SBSYS";
 export const SHAREPOINT_PERIODE_AKTIV = true;
 
 /**
+ * Tegn SharePoint ikke tillader i et mappenavn.
+ *
+ * adresseringsnavn er fri tekst fra LOIS, så de renses — nøjagtigt som
+ * robotterne gør det, ellers peger linket et andet sted hen end dokumenterne
+ * ligger.
+ */
+const ULOVLIGE_TEGN = /[~"#%&*:<>?\\{|}]/g;
+
+/**
  * URL'en til barnets mappe, eller null når der ikke er en at linke til.
  *
- * CPR skrives som ti cifre uden bindestreg — samme form som robotterne
- * navngiver mapperne med. Får vi noget andet end ti cifre, er det bedre at
- * lade være med at vise et link end at sende sagsbehandleren hen til en mappe,
- * der ikke findes.
+ * Navnet og CPR'et skrives præcis som robotterne navngiver mappen:
+ * mellemrum slået sammen til ét, ulovlige tegn erstattet med bindestreg, og
+ * CPR som ddmmåå-xxxx.
  *
- * Bemærk: linket peger på en mappe, der først findes, når barnet har fået
- * sit første dokument i perioden. Det er det samme vilkår som Sags-ID-linket
- * til GO, hvor sagen heller ikke findes før den er oprettet.
+ * Mangler navnet, eller er der ikke ti cifre i CPR'et, vises der intet link.
+ * Det er bedre end at sende sagsbehandleren hen til en mappe, der ikke
+ * findes.
+ *
+ * Bemærk: mappen findes først, når barnet har fået sit første dokument i
+ * perioden. Det er det samme vilkår som Sags-ID-linket til GO, hvor sagen
+ * heller ikke findes, før den er oprettet.
  */
-export function sharepointMappeUrl(cpr: string | null | undefined): string | null {
+export function sharepointMappeUrl(
+  navn: string | null | undefined,
+  cpr: string | null | undefined
+): string | null {
   if (!SHAREPOINT_PERIODE_AKTIV) {
     return null;
   }
@@ -61,10 +89,22 @@ export function sharepointMappeUrl(cpr: string | null | undefined): string | nul
     return null;
   }
 
-  // Hvert led kodes for sig: både biblioteket og periodemappen har mellemrum
-  // i navnet, og en URL med rå mellemrum er ikke en URL. Skråstregerne skal
-  // derimod stå, så de sættes ind bagefter.
-  const sti = [DOCUMENT_LIBRARY, PERIODE_FOLDER, cifre]
+  const rentNavn = String(navn ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ")
+    .replace(ULOVLIGE_TEGN, "-");
+
+  if (!rentNavn) {
+    return null;
+  }
+
+  const mappe = `${rentNavn} ${cifre.slice(0, 6)}-${cifre.slice(6)}`;
+
+  // Hvert led kodes for sig: biblioteket, periodemappen og barnets navn har
+  // alle mellemrum, og en URL med rå mellemrum er ikke en URL. Skråstregerne
+  // skal derimod stå, så de sættes ind bagefter.
+  const sti = [DOCUMENT_LIBRARY, PERIODE_FOLDER, mappe]
     .map((led) => encodeURIComponent(led))
     .join("/");
 
