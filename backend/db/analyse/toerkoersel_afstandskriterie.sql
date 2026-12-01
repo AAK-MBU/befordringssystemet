@@ -1,5 +1,10 @@
 /*  Hvor mange bevillinger ville afstandskontrollen gribe — før den kører live?
 
+    Bemærk hvilken afstand der bedømmes: BEVILLINGENS egen (gaaafstand_km),
+    og kun elevens hvor bevillingen ikke har en, og skole og adresse er de
+    samme på begge sider. De to kolonner står ved siden af hinanden i den
+    sidste forespørgsel, så forskellen kan ses, når der er en.
+
     usp_recalculate_bevilling_status med @dry_run = 1 skriver ingenting; den
     svarer med én række pr. bevilling og hvad den VILLE have gjort. Men et
     procedurekald kan man ikke sætte et WHERE på, så resultatet fanges her i
@@ -33,7 +38,7 @@ CREATE TABLE #toerkoersel
     mangler_skolekode         int,
     mangler_adresse           int,
     afstandskriterie_svigter  int,
-    elev_skoleafstand         float,
+    vurderet_afstand_km       float,
     afstandsgraense_km        decimal(4, 1),
     status_will_change        int,
     status_reason             nvarchar(500),
@@ -71,9 +76,9 @@ FROM #toerkoersel t;
 SELECT
     t.afstandsgraense_km,
     CASE
-        WHEN t.afstandsgraense_km - t.elev_skoleafstand <  1.0 THEN N'0,5-1 km under'
-        WHEN t.afstandsgraense_km - t.elev_skoleafstand <  2.0 THEN N'1-2 km under'
-        WHEN t.afstandsgraense_km - t.elev_skoleafstand <  4.0 THEN N'2-4 km under'
+        WHEN t.afstandsgraense_km - t.vurderet_afstand_km <  1.0 THEN N'0,5-1 km under'
+        WHEN t.afstandsgraense_km - t.vurderet_afstand_km <  2.0 THEN N'1-2 km under'
+        WHEN t.afstandsgraense_km - t.vurderet_afstand_km <  4.0 THEN N'2-4 km under'
         ELSE                                                        N'over 4 km under'
     END                                   AS afvigelse,
     COUNT(*)                              AS antal
@@ -82,9 +87,9 @@ WHERE t.afstandskriterie_svigter = 1
 GROUP BY
     t.afstandsgraense_km,
     CASE
-        WHEN t.afstandsgraense_km - t.elev_skoleafstand <  1.0 THEN N'0,5-1 km under'
-        WHEN t.afstandsgraense_km - t.elev_skoleafstand <  2.0 THEN N'1-2 km under'
-        WHEN t.afstandsgraense_km - t.elev_skoleafstand <  4.0 THEN N'2-4 km under'
+        WHEN t.afstandsgraense_km - t.vurderet_afstand_km <  1.0 THEN N'0,5-1 km under'
+        WHEN t.afstandsgraense_km - t.vurderet_afstand_km <  2.0 THEN N'1-2 km under'
+        WHEN t.afstandsgraense_km - t.vurderet_afstand_km <  4.0 THEN N'2-4 km under'
         ELSE                                                        N'over 4 km under'
     END
 ORDER BY
@@ -102,12 +107,14 @@ SELECT
     b.cpr_elev,
     e.adresseringsnavn,
     e.elevklassetrin,
-    t.elev_skoleafstand                              AS afstand_km,
+    t.vurderet_afstand_km                              AS afstand_km,
     t.afstandsgraense_km                             AS graense_km,
-    CAST(t.afstandsgraense_km - t.elev_skoleafstand AS decimal(5, 2)) AS km_under_graensen,
+    CAST(t.afstandsgraense_km - t.vurderet_afstand_km AS decimal(5, 2)) AS km_under_graensen,
     e.skolekode                                      AS elevens_skolekode,
     sm.skolekode                                     AS bevillingens_skolekode,
     sm.matrikel_navn                                 AS bevillingens_skole,
+    b.gaaafstand_km                                  AS bevillingens_egen_afstand,
+    e.skoleafstand                                   AS elevens_afstand,
     t.current_status_text                            AS status,
     t.needs_genbehandling,
     -- De tre andre grunde, så det kan ses, om sagen står på listen i forvejen.
