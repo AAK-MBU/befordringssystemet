@@ -184,7 +184,7 @@
   $: studentAge = ageFromCpr(stamdata?.cpr ?? "");
   // MIDLERTIDIG: null uden for perioden og for et ubrugeligt CPR, og så
   // vises der ingenting. Se $lib/sharepointMappe.
-  $: sharePointMappe = sharepointMappeUrl(stamdata?.cpr);
+  $: sharePointMappe = sharepointMappeUrl(stamdata?.adresseringsnavn, stamdata?.cpr);
 
   let showCreateBevillingModal = false;
   let createBevillingMode: 'kopi' | 'tom' = 'kopi';
