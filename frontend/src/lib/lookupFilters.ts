@@ -19,19 +19,6 @@ function normalize(text: string): string {
   return String(text ?? "").replace(/\s+/g, " ").trim();
 }
 
-// Old hjemmel texts, mapped to the text that replaced them (canonical form).
-//
-// Migration 038 renamed "§ 26, stk. 1 afstand" to "§ 26, stk. 1 afstand/farlig
-// skolevej". The database and the frontend do not go live at the same moment,
-// and in between the maps below would match neither text: the hjemmel would
-// vanish from the dropdown and its letters would go unfiltered. Folding the old
-// text into the new one makes the order of deployment irrelevant.
-//
-// TODO: remove the entry once migration 038 has run in every environment.
-const HJEMMEL_ALIASER: Record<string, string> = {
-  "§ 26, stk. 1 afstand": "§ 26, stk. 1 afstand/farlig skolevej",
-};
-
 // Looser form used to match hjemmel labels against the keys below.
 //
 // The keys are written with the parenthetical descriptor the paragraphs are
@@ -40,10 +27,8 @@ const HJEMMEL_ALIASER: Record<string, string> = {
 // text meant five of the six mappings never fired, and the dropdown silently
 // showed everything. Dropping brackets and case makes both spellings meet.
 function canonicalLabel(text: string | null | undefined): string {
-  const canonical = normalize(String(text ?? "").replace(/[()]/g, ""))
+  return normalize(String(text ?? "").replace(/[()]/g, ""))
     .toLowerCase();
-
-  return HJEMMEL_ALIASER[canonical] ?? canonical;
 }
 
 // Allowed afgørelsesbrev texts per selected hjemmel.
