@@ -22,12 +22,18 @@ Matchet går i tiers, faldende sikkerhed, første der rammer vinder:
 
 Rammer et tier flere børn, tælles rækken som FLERTYDIG frem for at gætte.
 
-Skriver KUN tal. Ingen navne, adresser eller CPR-numre — hverken til skærmen
-eller til disk.
+Skriver som udgangspunkt KUN tal. Ingen navne, adresser eller CPR-numre —
+hverken til skærmen eller til disk. Intet skrives nogensinde til disk, og
+rapportfilen åbnes skrivebeskyttet.
+
+Med --vis-ikke-fundet listes de få rækker, der ikke kunne matches, med
+fødselsdato, skole og klasse — nok til at finde rækken i regnearket og slå
+barnet op i hånden. Stadig aldrig navn eller adresse.
 
 Brug:
     export DBCONNECTIONSTRINGBEFORDRING='...'      # samme variabel som backend
     python backend/db/analyse/skolerejsekort_match_rate.py "<rapport.xlsx>"
+    python backend/db/analyse/skolerejsekort_match_rate.py "<rapport.xlsx>" --vis-ikke-fundet
 
 Kræver: openpyxl, pyodbc (begge i backend/.venv)
 """
@@ -190,6 +196,11 @@ def read_report(path: str) -> list[dict]:
                     "adresse": norm_loose(cell("adresse")),
                     "klasse": norm_loose(cell("klasse")),
                     "skole": norm_loose(cell("skole")),
+                    # Kept unnormalised for --vis-ikke-fundet only, so the few
+                    # rows that fail to match can be read by a human. Skole and
+                    # klasse alone, never navn or adresse.
+                    "klasse_raw": str(cell("klasse") or "").strip(),
+                    "skole_raw": str(cell("skole") or "").strip(),
                 }
             )
 
@@ -253,6 +264,7 @@ TIERS = (
 
 def build_indexes(elever: list[dict]) -> dict:
     index = {key: defaultdict(set) for _, key in TIERS}
+    index["foedselsdag"] = defaultdict(set)
 
     for elev in elever:
         cpr = elev["cpr"]
@@ -262,6 +274,14 @@ def build_indexes(elever: list[dict]) -> dict:
 
         birth = cpr[:6]
         index["exact"][cpr].add(cpr)
+
+        # Not a match tier. It answers the one question that separates the two
+        # reasons a row can fail: does ANY child in Befordringssystemet share
+        # this birthdate? None at all means the child really is absent (or the
+        # birthdate is wrong in Midttrafiks report). Several, yet no tier hit,
+        # means navn, adresse, skole AND klasse all disagree — which would be
+        # a match problem, not a finding.
+        index["foedselsdag"][birth].add(cpr)
 
         if elev["navn"]:
             index["navn"][(birth, elev["navn"])].add(cpr)
@@ -295,10 +315,16 @@ def lookup(row: dict, index: dict, key: str) -> set:
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
-        sys.exit(f"Usage: python {os.path.basename(__file__)} <rapport.xlsx>")
+    argumenter = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
+    vis_ikke_fundet = "--vis-ikke-fundet" in sys.argv
 
-    rows, skipped = read_report(sys.argv[1])
+    if not argumenter:
+        sys.exit(
+            f"Brug: python {os.path.basename(__file__)} "
+            "<rapport.xlsx> [--vis-ikke-fundet]"
+        )
+
+    rows, skipped = read_report(argumenter[0])
     print(f"Rapportrækker læst:           {len(rows)}")
     print(f"Rækker sprunget over:         {skipped}  (titler, tomme, ulæselig CPR)")
 
@@ -314,7 +340,7 @@ def main() -> None:
 
     index = build_indexes(elever)
     results = Counter()
-    ambiguous = Counter()
+    ikke_fundet = []
 
     for row in rows:
         for label, key in TIERS:
@@ -325,11 +351,11 @@ def main() -> None:
                 break
 
             if len(hits) > 1:
-                ambiguous[label] += 1
                 results[f"FLERTYDIG på {label}"] += 1
                 break
         else:
             results["Ikke fundet"] += 1
+            ikke_fundet.append(row)
 
     print("Match-fordeling")
     print("-" * 46)
@@ -345,6 +371,38 @@ def main() -> None:
 
     matched = sum(results[label] for label, _ in TIERS)
     print(f"  {'Matchet i alt':<34}{matched:>6}  ({matched / len(rows):.1%})")
+
+    if not vis_ikke_fundet or not ikke_fundet:
+        if ikke_fundet:
+            print()
+            print("Kør igen med --vis-ikke-fundet for at se de uafklarede rækker.")
+        return
+
+    # The ONLY place this script prints anything about an individual row, and
+    # only for the handful that did not match. Fødselsdato, skole og klasse —
+    # nok til at finde rækken igen i regnearket og slå barnet op i hånden.
+    # Aldrig navn eller adresse.
+    print()
+    print(f"Ikke fundet ({len(ikke_fundet)}) — fødselsdato, skole, klasse")
+    print("-" * 78)
+
+    for row in sorted(ikke_fundet, key=lambda r: (r["skole_raw"], r["klasse_raw"])):
+        delt = len(index["foedselsdag"].get(row["foedselsdato"], ()))
+
+        # "0 elever" betyder, at barnet reelt ikke findes i systemet — eller at
+        # fødselsdatoen er forkert hos Midttrafik. Er tallet > 0, findes der
+        # børn med samme fødselsdag, som vi alligevel ikke kunne matche, og så
+        # er det navnet, der skal ses efter.
+        note = "ingen med den fødselsdag" if delt == 0 else f"{delt} med samme fødselsdag"
+
+        print(
+            f"  {row['foedselsdato']:<8} "
+            f"{row['skole_raw'][:34]:<36}"
+            f"{row['klasse_raw'][:8]:<10}"
+            f"{note}"
+        )
+
+    print("-" * 78)
 
 
 if __name__ == "__main__":
