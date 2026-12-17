@@ -196,11 +196,14 @@ def read_report(path: str) -> list[dict]:
                     "adresse": norm_loose(cell("adresse")),
                     "klasse": norm_loose(cell("klasse")),
                     "skole": norm_loose(cell("skole")),
-                    # Kept unnormalised for --vis-ikke-fundet only, so the few
-                    # rows that fail to match can be read by a human. Skole and
-                    # klasse alone, never navn or adresse.
+                    # Unnormalised, for whoever reads the rows rather than
+                    # counts them. Skole og klasse bruges af
+                    # --vis-ikke-fundet; navn KUN af skolerejsekort_udtraek,
+                    # som skriver et regneark til Kørselsteamet. Dette
+                    # script printer aldrig navnet — se modulets docstring.
                     "klasse_raw": str(cell("klasse") or "").strip(),
                     "skole_raw": str(cell("skole") or "").strip(),
+                    "navn_raw": str(cell("navn") or "").strip(),
                 }
             )
 
